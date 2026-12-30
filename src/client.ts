@@ -38,7 +38,7 @@ import type {
 const DEFAULT_BASE_URL = "https://api.runform.dev";
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_MAX_RETRIES = 2;
-const SDK_USER_AGENT = "@runform/sdk/0.1.0";
+const SDK_USER_AGENT = "@runform/sdk/0.1.1";
 
 const TERMINAL_STATUSES = new Set<JobStatus>(["succeeded", "failed", "timed_out", "cancelled"]);
 

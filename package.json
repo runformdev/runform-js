@@ -1,6 +1,6 @@
 {
   "name": "@runform/sdk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Official zero-dependency TypeScript/JavaScript SDK for Runform — hardware-isolated FFmpeg, LibreOffice, Poppler, and headless Chromium pipelines for Node.js, Cloudflare Workers, Vercel Edge, Deno, and Bun.",
   "license": "MIT",
   "type": "module",
@@ -47,8 +47,7 @@
     "url": "https://github.com/runformdev/runform-js/issues"
   },
   "publishConfig": {
-    "access": "public",
-    "provenance": true
+    "access": "public"
   },
   "scripts": {
     "build": "tsup && tsc --emitDeclarationOnly",

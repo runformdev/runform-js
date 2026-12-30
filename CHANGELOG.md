@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Move `--provenance` flag exclusively to CI Trusted Publishing (`publish.yml`) so local dry-runs work without OIDC provider errors, and verify npm OIDC provenance publishing.
+
 ## 0.1.0
 
 Initial public release of `@runform/sdk`:
