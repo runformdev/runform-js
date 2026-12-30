@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Typecheck, Build & Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node ${{ matrix.node }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build (ESM + CJS + d.ts)
+        run: npm run build
+
+      - name: Run test suite
+        run: npm test
+
+      - name: Verify CJS & ESM package entrypoints
+        run: |
+          node -e 'import("@runform/sdk").then(m => { if (typeof m.Runform !== "function") process.exit(1); console.log("ESM OK"); })'
+          node -e 'const m = require("@runform/sdk"); if (typeof m.Runform !== "function") process.exit(1); console.log("CJS OK");'
+
+      - name: Dry-run npm pack
+        run: npm pack --dry-run

@@ -1,0 +1,64 @@
+{
+  "name": "@runform/sdk",
+  "version": "0.1.0",
+  "description": "Official zero-dependency TypeScript/JavaScript SDK for Runform — hardware-isolated FFmpeg, LibreOffice, Poppler, and headless Chromium pipelines for Node.js, Cloudflare Workers, Vercel Edge, Deno, and Bun.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "runform",
+    "sdk",
+    "typescript",
+    "ffmpeg",
+    "pdf",
+    "libreoffice",
+    "chromium",
+    "screenshot",
+    "document-processing",
+    "ai-agents",
+    "mcp",
+    "cloudflare-workers",
+    "serverless"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/runformdev/runform-js.git"
+  },
+  "homepage": "https://runform.dev",
+  "bugs": {
+    "url": "https://github.com/runformdev/runform-js/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsup && tsc --emitDeclarationOnly",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsup": "^9.0.0",
+    "typescript": "^7.1.2"
+  }
+}
