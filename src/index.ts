@@ -14,6 +14,7 @@ export type {
   SubmitJobOptions,
   RunJobOptions,
   HelperJobOptions,
+  ListJobsParams,
   UploadFileOptions,
 } from "./client.js";
 

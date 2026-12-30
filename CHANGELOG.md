@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Add `runform.jobs.list({ limit?, status? })` for `GET /v1/jobs` scoped job listing.
+
 ## 0.1.1
 
 - Move `--provenance` flag exclusively to CI Trusted Publishing (`publish.yml`) so local dry-runs work without OIDC provider errors, and verify npm OIDC provenance publishing.

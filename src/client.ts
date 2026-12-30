@@ -38,7 +38,7 @@ import type {
 const DEFAULT_BASE_URL = "https://api.runform.dev";
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_MAX_RETRIES = 2;
-const SDK_USER_AGENT = "@runform/sdk/0.1.1";
+const SDK_USER_AGENT = "@runform/sdk/0.1.2";
 
 const TERMINAL_STATUSES = new Set<JobStatus>(["succeeded", "failed", "timed_out", "cancelled"]);
 
@@ -87,6 +87,13 @@ export interface HelperJobOptions extends RunJobOptions {
   outputs?: Record<string, OutputSpec>;
   outputDefaults?: OutputDestination;
   webhook?: WebhookSpec;
+}
+
+export interface ListJobsParams {
+  /** Maximum number of recent jobs to return (1..100, default 20). */
+  limit?: number;
+  /** Optional job status filter. */
+  status?: JobStatus;
 }
 
 export interface UploadFileOptions extends RequestCallOptions {
@@ -191,6 +198,24 @@ export class JobsResource {
       signal: opts.signal,
       timeoutMs: opts.timeoutMs,
     });
+  }
+
+  /**
+   * List recent jobs ordered newest-first (`GET /v1/jobs`).
+   * Scoped to the caller's own key for `runform_agent_`/`runform_oauth_` keys, or org-wide for `runform_live_`.
+   */
+  async list(params: ListJobsParams = {}, opts: RequestCallOptions = {}): Promise<JobView[]> {
+    const res = await this.http.requestJSON<{ jobs: JobView[] | null }>({
+      method: "GET",
+      path: "/v1/jobs",
+      query: {
+        limit: params.limit,
+        status: params.status,
+      },
+      signal: opts.signal,
+      timeoutMs: opts.timeoutMs,
+    });
+    return res.jobs ?? [];
   }
 
   /** Look up a job submitted within the last 24 hours by its `Idempotency-Key` (`GET /v1/jobs?idempotency_key=...`). */

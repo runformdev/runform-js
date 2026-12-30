@@ -186,6 +186,11 @@ test("jobs.run polls 202 until terminal and jobs.events streams SSE", async () =
       res.end(JSON.stringify({ id: "job_poll_1", status: "succeeded", billing: { reserved_vcpu_sec: 120 } }));
       return;
     }
+    if (req.method === "GET" && req.url === "/v1/jobs?limit=5&status=succeeded") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ jobs: [{ id: "job_poll_1", status: "succeeded", billing: { reserved_vcpu_sec: 120 } }] }));
+      return;
+    }
     if (req.method === "POST" && req.url === "/v1/jobs/job_poll_1/cancel") {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ id: "job_poll_1", status: "cancelled", billing: { reserved_vcpu_sec: 120, billed_vcpu_sec: 0 } }));
@@ -206,6 +211,10 @@ test("jobs.run polls 202 until terminal and jobs.events streams SSE", async () =
 
     const byKey = await client.jobs.getByIdempotencyKey("ik-42");
     assert.equal(byKey.id, "job_poll_1");
+
+    const listed = await client.jobs.list({ limit: 5, status: "succeeded" });
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].id, "job_poll_1");
 
     const cancelled = await client.jobs.cancel("job_poll_1");
     assert.equal(cancelled.status, "cancelled");
