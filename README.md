@@ -58,7 +58,7 @@ const uploaded = await runform.uploads.upload(file, {
 const job = await runform.prepDocument(
   { uploadId: uploaded.uploadId },
   { max_pages: 20, image_format: "webp", vision_preset: "balanced_1024px" },
-  { idempotencyKey: "proposal-v1" },
+  { idempotencyKey: `doc-prep-${uploaded.uploadId}` },
 );
 
 console.log(job.status, job.billing, job.outputs);
@@ -147,6 +147,7 @@ try {
 
 ## API & Discovery Resources
 
+- **Documentation:** `https://docs.runform.dev`
 - **OpenAPI 3.1 Spec:** `https://api.runform.dev/openapi.yaml`
 - **Operations & Recipes Catalogs:** `https://api.runform.dev/v1/ops`, `https://api.runform.dev/v1/recipes`
 - **LLM Discovery:** `https://api.runform.dev/llms.txt`, `https://api.runform.dev/llms-full.txt`

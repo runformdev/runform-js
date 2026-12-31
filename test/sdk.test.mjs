@@ -233,27 +233,31 @@ test("jobs.run polls 202 until terminal and jobs.events streams SSE", async () =
   }
 });
 
-test("uploads.upload presigns and PUTs raw bytes cleanly", async () => {
-  let putBytes = null;
-  let putContentType = null;
+test("uploads.upload presigns with exact content_length and PUTs raw bytes cleanly", async () => {
+  const presignBodies = [];
+  const putReceipts = [];
 
   const mock = await startMockServer((req, res, rawBody) => {
     if (req.method === "POST" && req.url === "/v1/uploads/presign") {
       const body = JSON.parse(rawBody.toString("utf8"));
-      assert.equal(body.filename, "report.pdf");
-      assert.equal(body.content_type, "application/pdf");
+      presignBodies.push(body);
+      const id = `upl_${presignBodies.length}`;
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({
-        upload_id: "upl_123",
-        put_url: `${mock.baseUrl}/r2-put/upl_123`,
+        upload_id: id,
+        put_url: `${mock.baseUrl}/r2-put/${id}`,
         expires_at: "2026-12-30T01:00:00Z",
-        max_bytes: 1024,
+        max_bytes: body.max_bytes ?? 1024,
       }));
       return;
     }
-    if (req.method === "PUT" && req.url === "/r2-put/upl_123") {
-      putBytes = rawBody;
-      putContentType = req.headers["content-type"];
+    if (req.method === "PUT" && req.url?.startsWith("/r2-put/")) {
+      putReceipts.push({
+        url: req.url,
+        bytes: rawBody,
+        contentType: req.headers["content-type"],
+        contentLength: req.headers["content-length"],
+      });
       res.writeHead(200);
       res.end();
       return;
@@ -264,15 +268,43 @@ test("uploads.upload presigns and PUTs raw bytes cleanly", async () => {
 
   try {
     const client = new Runform({ apiKey: "runform_agent_test", baseUrl: mock.baseUrl });
+
+    // 1. Uint8Array payload signs exact content_length=5 and sends matching Content-Length header.
     const payload = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
     const uploaded = await client.uploads.upload(payload, {
       filename: "report.pdf",
       contentType: "application/pdf",
     });
-    assert.equal(uploaded.uploadId, "upl_123");
+    assert.equal(uploaded.uploadId, "upl_1");
     assert.equal(uploaded.sizeBytes, 5);
-    assert.equal(putContentType, "application/pdf");
-    assert.deepEqual(Array.from(putBytes), [0x25, 0x50, 0x44, 0x46, 0x2d]);
+    assert.equal(presignBodies[0].filename, "report.pdf");
+    assert.equal(presignBodies[0].content_type, "application/pdf");
+    assert.equal(presignBodies[0].content_length, 5);
+    assert.equal(presignBodies[0].max_bytes, 5);
+    assert.equal(putReceipts[0].contentType, "application/pdf");
+    assert.equal(putReceipts[0].contentLength, "5");
+    assert.deepEqual(Array.from(putReceipts[0].bytes), [0x25, 0x50, 0x44, 0x46, 0x2d]);
+
+    // 2. Multi-byte UTF-8 string uses exact UTF-8 byte length (not JS string .length).
+    const utf8Text = "café 🚀";
+    const expectedUtf8Bytes = new TextEncoder().encode(utf8Text).byteLength;
+    assert.notEqual(expectedUtf8Bytes, utf8Text.length);
+    const uploadedText = await client.uploads.upload(utf8Text, {
+      filename: "note.txt",
+      contentType: "text/plain; charset=utf-8",
+    });
+    assert.equal(uploadedText.sizeBytes, expectedUtf8Bytes);
+    assert.equal(presignBodies[1].content_length, expectedUtf8Bytes);
+    assert.equal(putReceipts[1].contentLength, String(expectedUtf8Bytes));
+    assert.equal(putReceipts[1].bytes.toString("utf8"), utf8Text);
+
+    // 3. Empty 0-byte upload omits content_length (API requires content_length >= 1 when set).
+    const uploadedEmpty = await client.uploads.upload(new Uint8Array(0), {
+      filename: "empty.bin",
+    });
+    assert.equal(uploadedEmpty.sizeBytes, 0);
+    assert.equal(presignBodies[2].content_length, undefined);
+    assert.equal(presignBodies[2].max_bytes, 1);
   } finally {
     await mock.close();
   }

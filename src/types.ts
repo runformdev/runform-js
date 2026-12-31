@@ -215,6 +215,8 @@ export interface PresignUploadRequest {
   filename: string;
   content_type?: string;
   max_bytes?: number;
+  /** Optional exact byte length; when set, signed into the presigned PUT URL so storage rejects mismatched sizes. */
+  content_length?: number;
 }
 
 /** Response from POST /v1/uploads/presign. */
