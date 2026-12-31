@@ -267,6 +267,8 @@ export interface UsageResponse {
   allowed_ops?: string[];
   allowed_storage_prefixes?: AllowedStoragePrefix[];
   allow_external_egress: boolean;
+  /** Optional RFC 3339 expiration timestamp for time-limited keys (omitted for non-expiring keys). */
+  expires_at?: string;
 }
 
 /** Request body for POST /v1/connections. */
@@ -306,6 +308,8 @@ export interface CreateKeyRequest {
   hourly_cap_vcpu_sec?: number;
   daily_cap_vcpu_sec?: number;
   monthly_cap_vcpu_sec?: number;
+  /** Optional key lifetime in seconds (60 seconds to 365 days). Omit for a non-expiring key. */
+  expires_in_sec?: number;
 }
 
 /** API key metadata returned by /v1/keys. */
@@ -324,6 +328,8 @@ export interface KeySummary {
   daily_cap_vcpu_ds?: number;
   /** Monthly cap in deci-seconds (10 ds = 1.0 vCPU-sec). */
   monthly_cap_vcpu_ds?: number;
+  /** Optional RFC 3339 expiration timestamp (omitted for non-expiring keys). */
+  expires_at?: string;
   created_at: string;
 }
 
