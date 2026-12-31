@@ -38,7 +38,7 @@ import type {
 const DEFAULT_BASE_URL = "https://api.runform.dev";
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_MAX_RETRIES = 2;
-const SDK_USER_AGENT = "@runform/sdk/0.1.2";
+const SDK_USER_AGENT = "@runform/sdk/0.1.3";
 
 const TERMINAL_STATUSES = new Set<JobStatus>(["succeeded", "failed", "timed_out", "cancelled"]);
 
@@ -123,19 +123,6 @@ function normalizeSourceInput(src: SourceInput): InputSpec {
     };
   }
   return src as InputSpec;
-}
-
-function byteLengthOf(data: UploadData): number {
-  if (typeof data === "string") {
-    return new TextEncoder().encode(data).byteLength;
-  }
-  if (data instanceof Uint8Array) {
-    return data.byteLength;
-  }
-  if (data instanceof ArrayBuffer) {
-    return data.byteLength;
-  }
-  return data.size;
 }
 
 export class JobsResource {
@@ -275,17 +262,29 @@ export class UploadsResource {
   }
 
   /**
-   * Presigns an ephemeral upload URL and PUTs `data` directly to Runform staging storage,
-   * returning the ready-to-use `uploadId`.
+   * Presigns an ephemeral upload URL (signing exact `content_length` when non-empty) and PUTs
+   * `data` directly to Runform staging storage, returning the ready-to-use `uploadId`.
    */
   async upload(data: UploadData, opts: UploadFileOptions): Promise<UploadResult> {
-    const sizeBytes = byteLengthOf(data);
+    const body: BodyInit =
+      typeof data === "string"
+        ? new TextEncoder().encode(data)
+        : data instanceof Uint8Array
+          ? new Uint8Array(data)
+          : data;
+    const sizeBytes =
+      body instanceof Uint8Array
+        ? body.byteLength
+        : body instanceof ArrayBuffer
+          ? body.byteLength
+          : (body as Blob).size;
     const contentType = opts.contentType || (data instanceof Blob && data.type ? data.type : "application/octet-stream");
     const presigned = await this.presign(
       {
         filename: opts.filename,
         content_type: contentType,
         max_bytes: opts.maxBytes ?? Math.max(sizeBytes, 1),
+        ...(sizeBytes > 0 ? { content_length: sizeBytes } : {}),
       },
       opts,
     );
@@ -294,11 +293,6 @@ export class UploadsResource {
     if (contentType) {
       headers.set("Content-Type", contentType);
     }
-
-    const body: BodyInit =
-      data instanceof Uint8Array
-        ? new Uint8Array(data)
-        : data;
 
     const putResp = await this.http.cfg.fetchImpl(presigned.put_url, {
       method: "PUT",
