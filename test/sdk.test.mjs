@@ -38,7 +38,7 @@ test("public discovery endpoints require no apiKey and auth endpoints fail fast"
   const mock = await startMockServer((req, res) => {
     if (req.url === "/healthz") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ service: "runform-api", status: "ok", version: "2026.1230.14", commit: "abc", build_time: "2026-12-30T00:00:00Z", go_version: "go1.27.5" }));
+      res.end(JSON.stringify({ service: "runform-api", status: "ok", version: "2026.1230.14", commit: "abc" }));
       return;
     }
     if (req.url === "/v1/ops") {
