@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.4
+
+- Keep request timeouts and external `AbortSignal` listeners active through response body reads and SSE streams (`jobs.events()`).
+- Reject invalid `toleranceSec` / `nowSec` values (`NaN`, negative, or non-finite) in `verifyWebhookSignature` with `WebhookSignatureError` instead of bypassing replay checks (`0` remains the explicit opt-out).
+- Enforce HTTPS for `baseUrl` (allowing plain `http://` only for loopback hosts `localhost`, `127.0.0.1`, `[::1]`) and validate resource IDs before path interpolation.
+- Add optional API key TTL (`expires_in_sec`, `expires_at`) and `token_hint` fields to key and usage types.
+- Make `build_time` and `go_version` optional on `HealthResponse` to match the public `/healthz` payload.
+
+## 0.1.3
+
+- Automatically compute and sign exact `content_length` on `uploads.upload()`.
+
 ## 0.1.2
 
 - Add `runform.jobs.list({ limit?, status? })` for `GET /v1/jobs` scoped job listing.
