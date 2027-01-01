@@ -1,5 +1,5 @@
 import { RunformError } from "./errors.js";
-import { HttpClient, parseErrorResponse, parseSSEStream, sleep } from "./http.js";
+import { combineSignals, HttpClient, parseErrorResponse, parseSSEStream, sleep } from "./http.js";
 import { constructWebhookEvent, verifyWebhookSignature } from "./webhooks.js";
 import type {
   ComputeTier,
@@ -41,6 +41,26 @@ const DEFAULT_MAX_RETRIES = 2;
 const SDK_USER_AGENT = "@runform/sdk/0.1.3";
 
 const TERMINAL_STATUSES = new Set<JobStatus>(["succeeded", "failed", "timed_out", "cancelled"]);
+const SAFE_RESOURCE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+
+function validatePathId(id: string, label: string): string {
+  if (
+    typeof id !== "string" ||
+    !id ||
+    id === "." ||
+    id === ".." ||
+    id.includes("..") ||
+    !SAFE_RESOURCE_ID_RE.test(id)
+  ) {
+    throw new RunformError(400, {
+      code: "INVALID_ARGUMENT",
+      message: `Invalid ${label}: must be a single path-safe identifier.`,
+      field: label,
+      retryable: false,
+    });
+  }
+  return id;
+}
 
 export function isTerminalJobStatus(status: JobStatus): boolean {
   return TERMINAL_STATUSES.has(status);
@@ -179,9 +199,10 @@ export class JobsResource {
 
   /** Fetch current status, outputs, and billing for a job (`GET /v1/jobs/{job_id}`). */
   async get(jobId: string, opts: RequestCallOptions = {}): Promise<JobView> {
+    const safeId = validatePathId(jobId, "jobId");
     return this.http.requestJSON<JobView>({
       method: "GET",
-      path: `/v1/jobs/${encodeURIComponent(jobId)}`,
+      path: `/v1/jobs/${encodeURIComponent(safeId)}`,
       signal: opts.signal,
       timeoutMs: opts.timeoutMs,
     });
@@ -218,9 +239,10 @@ export class JobsResource {
 
   /** Cancel a queued or running job (`POST /v1/jobs/{job_id}/cancel`). */
   async cancel(jobId: string, opts: RequestCallOptions = {}): Promise<JobView> {
+    const safeId = validatePathId(jobId, "jobId");
     return this.http.requestJSON<JobView>({
       method: "POST",
-      path: `/v1/jobs/${encodeURIComponent(jobId)}/cancel`,
+      path: `/v1/jobs/${encodeURIComponent(safeId)}/cancel`,
       signal: opts.signal,
       timeoutMs: opts.timeoutMs,
     });
@@ -228,18 +250,24 @@ export class JobsResource {
 
   /** Stream live step updates and completion via Server-Sent Events (`GET /v1/jobs/{job_id}/events`). */
   async *events(jobId: string, opts: RequestCallOptions = {}): AsyncGenerator<JobEvent> {
-    const resp = await this.http.requestRaw({
+    const safeId = validatePathId(jobId, "jobId");
+    const { resp, cleanup } = await this.http.requestWithCleanup({
       method: "GET",
-      path: `/v1/jobs/${encodeURIComponent(jobId)}/events`,
+      path: `/v1/jobs/${encodeURIComponent(safeId)}/events`,
       headers: { Accept: "text/event-stream" },
       signal: opts.signal,
       // Disable short default request timeout for long-lived SSE streams unless explicitly set.
       timeoutMs: opts.timeoutMs ?? 0,
     });
     if (!resp.body) {
+      cleanup();
       return;
     }
-    yield* parseSSEStream(resp.body);
+    try {
+      yield* parseSSEStream(resp.body);
+    } finally {
+      cleanup();
+    }
   }
 }
 
@@ -294,14 +322,19 @@ export class UploadsResource {
       headers.set("Content-Type", contentType);
     }
 
-    const putResp = await this.http.cfg.fetchImpl(presigned.put_url, {
-      method: "PUT",
-      headers,
-      body,
-      signal: opts.signal,
-    });
-    if (!putResp.ok) {
-      throw await parseErrorResponse(putResp);
+    const { signal, cleanup } = combineSignals(opts.timeoutMs ?? 0, opts.signal);
+    try {
+      const putResp = await this.http.cfg.fetchImpl(presigned.put_url, {
+        method: "PUT",
+        headers,
+        body,
+        signal,
+      });
+      if (!putResp.ok) {
+        throw await parseErrorResponse(putResp, signal);
+      }
+    } finally {
+      cleanup();
     }
 
     return {
@@ -344,9 +377,10 @@ export class ConnectionsResource {
 
   /** Revoke a storage connection (`DELETE /v1/connections/{conn_id}`, `runform_live_` only). */
   async delete(connectionId: string, opts: RequestCallOptions = {}): Promise<void> {
+    const safeId = validatePathId(connectionId, "connectionId");
     await this.http.requestJSON<void>({
       method: "DELETE",
-      path: `/v1/connections/${encodeURIComponent(connectionId)}`,
+      path: `/v1/connections/${encodeURIComponent(safeId)}`,
       signal: opts.signal,
       timeoutMs: opts.timeoutMs,
     });
@@ -384,9 +418,10 @@ export class KeysResource {
 
   /** Revoke an API key (`DELETE /v1/keys/{key_id}`, `runform_live_` only). */
   async delete(keyId: string, opts: RequestCallOptions = {}): Promise<void> {
+    const safeId = validatePathId(keyId, "keyId");
     await this.http.requestJSON<void>({
       method: "DELETE",
-      path: `/v1/keys/${encodeURIComponent(keyId)}`,
+      path: `/v1/keys/${encodeURIComponent(safeId)}`,
       signal: opts.signal,
       timeoutMs: opts.timeoutMs,
     });

@@ -42,6 +42,34 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+export function validateBaseUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new RunformError(400, {
+      code: "INVALID_BASE_URL",
+      message: "Invalid Runform baseUrl.",
+      field: "baseUrl",
+      retryable: false,
+    });
+  }
+  if (parsed.protocol === "https:") {
+    return raw.replace(/\/+$/, "");
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isLoopback = host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+  if (parsed.protocol === "http:" && isLoopback) {
+    return raw.replace(/\/+$/, "");
+  }
+  throw new RunformError(400, {
+    code: "INSECURE_BASE_URL",
+    message: "Runform baseUrl must use https:// (plain http:// is only allowed for localhost/loopback).",
+    field: "baseUrl",
+    retryable: false,
+  });
+}
+
 function buildUrl(baseUrl: string, path: string, query?: Record<string, string | number | undefined>): string {
   const cleanBase = baseUrl.replace(/\/+$/, "");
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
@@ -56,7 +84,7 @@ function buildUrl(baseUrl: string, path: string, query?: Record<string, string |
   return url.toString();
 }
 
-function combineSignals(timeoutMs: number, external?: AbortSignal): { signal: AbortSignal; cleanup: () => void } {
+export function combineSignals(timeoutMs: number, external?: AbortSignal): { signal: AbortSignal; cleanup: () => void } {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -100,8 +128,16 @@ function parseRetryAfterMs(headerValue: string | null): number | undefined {
   return undefined;
 }
 
-export async function parseErrorResponse(resp: Response): Promise<RunformError> {
-  const text = await resp.text().catch(() => "");
+export async function parseErrorResponse(resp: Response, signal?: AbortSignal): Promise<RunformError> {
+  const text = await resp.text().catch((err) => {
+    if (signal?.aborted) {
+      throw signal.reason ?? err;
+    }
+    return "";
+  });
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException("Aborted", "AbortError");
+  }
   if (text) {
     try {
       const parsed = JSON.parse(text) as { error?: APIErrorPayload };
@@ -123,10 +159,13 @@ export class HttpClient {
   readonly cfg: HttpClientConfig;
 
   constructor(cfg: HttpClientConfig) {
-    this.cfg = cfg;
+    this.cfg = {
+      ...cfg,
+      baseUrl: validateBaseUrl(cfg.baseUrl),
+    };
   }
 
-  async requestRaw(opts: RequestOptions): Promise<Response> {
+  async requestWithCleanup(opts: RequestOptions): Promise<{ resp: Response; cleanup: () => void }> {
     const requireAuth = opts.requireAuth ?? true;
     if (requireAuth && !this.cfg.apiKey) {
       throw new RunformError(401, {
@@ -172,11 +211,11 @@ export class HttpClient {
         });
 
         if (resp.ok) {
-          cleanup();
-          return resp;
+          // Keep timeout & external AbortSignal active until the caller finishes consuming the body.
+          return { resp, cleanup };
         }
 
-        const err = await parseErrorResponse(resp);
+        const err = await parseErrorResponse(resp, signal);
         cleanup();
 
         const shouldRetry =
@@ -207,12 +246,23 @@ export class HttpClient {
     throw lastErr;
   }
 
+  async requestRaw(opts: RequestOptions): Promise<Response> {
+    const { resp, cleanup } = await this.requestWithCleanup(opts);
+    cleanup();
+    return resp;
+  }
+
   async requestJSON<T>(opts: RequestOptions): Promise<T> {
-    const resp = await this.requestRaw(opts);
-    if (resp.status === 204) {
-      return undefined as T;
+    const { resp, cleanup } = await this.requestWithCleanup(opts);
+    try {
+      if (resp.status === 204) {
+        await resp.body?.cancel().catch(() => {});
+        return undefined as T;
+      }
+      return (await resp.json()) as T;
+    } finally {
+      cleanup();
     }
-    return (await resp.json()) as T;
   }
 }
 

@@ -132,13 +132,21 @@ export async function verifyWebhookSignature(
   secret: string,
   opts: VerifyWebhookOptions = {},
 ): Promise<boolean> {
+  const toleranceSec = opts.toleranceSec ?? DEFAULT_WEBHOOK_TOLERANCE_SEC;
+  if (typeof toleranceSec !== "number" || !Number.isFinite(toleranceSec) || toleranceSec < 0) {
+    throw new WebhookSignatureError(
+      "Invalid toleranceSec: must be a finite non-negative number (or 0 to explicitly disable timestamp checks).",
+    );
+  }
   if (!secret || !signatureHeader) return false;
   const parsed = parseWebhookSignatureHeader(signatureHeader);
   if (!parsed) return false;
 
-  const toleranceSec = opts.toleranceSec ?? DEFAULT_WEBHOOK_TOLERANCE_SEC;
   if (toleranceSec > 0) {
     const nowSec = opts.nowSec ?? Math.floor(Date.now() / 1000);
+    if (typeof nowSec !== "number" || !Number.isFinite(nowSec)) {
+      throw new WebhookSignatureError("Invalid nowSec: must be a finite Unix timestamp in seconds.");
+    }
     if (Math.abs(nowSec - parsed.timestamp) > toleranceSec) {
       return false;
     }

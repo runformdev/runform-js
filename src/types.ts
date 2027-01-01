@@ -408,8 +408,10 @@ export interface HealthResponse {
   status: string;
   version: string;
   commit: string;
-  build_time: string;
-  go_version: string;
+  /** Present only on internal/operator status endpoints; omitted on public /healthz. */
+  build_time?: string;
+  /** Present only on internal/operator status endpoints; omitted on public /healthz. */
+  go_version?: string;
 }
 
 /** Browser viewport dimensions for Chromium operations. */
