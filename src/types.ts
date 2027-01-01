@@ -250,6 +250,8 @@ export interface UsageResponse {
   plan_tier: PlanTier;
   api_key_id: string;
   key_prefix: string;
+  /** First 4 characters of the random token body after key_prefix (omitted for older keys). */
+  token_hint?: string;
   active_jobs: number;
   max_concurrency: number;
   org_active_jobs: number;
@@ -317,6 +319,8 @@ export interface KeySummary {
   id: string;
   name: string;
   key_prefix: string;
+  /** First 4 characters of the random token body after key_prefix (e.g. `"aB3x"` for `"runform_live_aB3x…"`). */
+  token_hint?: string;
   allowed_ops?: string[];
   allowed_storage_prefixes: AllowedStoragePrefix[];
   allow_external_egress: boolean;
