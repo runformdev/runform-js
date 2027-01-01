@@ -461,3 +461,83 @@ test("Web Crypto webhook signature verification matches Go HMAC-SHA256 contract 
     (err) => err instanceof WebhookSignatureError,
   );
 });
+
+test("security regressions: body timeout/AbortSignal, invalid webhook tolerance, HTTPS baseUrl, and path ID validation", async () => {
+  // F17: NaN, negative, and infinite toleranceSec must throw instead of silently disabling replay checks.
+  const secret = "whsec_sec_test";
+  const oldTs = Math.floor(Date.now() / 1000) - 3600 * 24;
+  const body = '{"id":"dlv_old"}';
+  const oldSig = await signWebhookPayload(secret, body, oldTs);
+  for (const badTol of [Number.NaN, -1, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    await assert.rejects(
+      () => verifyWebhookSignature(body, oldSig, secret, { toleranceSec: badTol }),
+      (err) => err instanceof WebhookSignatureError,
+    );
+  }
+
+  // Non-localhost http:// baseUrl is rejected; localhost / 127.0.0.1 http:// remains permitted.
+  assert.throws(
+    () => new Runform({ apiKey: "runform_live_test", baseUrl: "http://api.example.test" }),
+    (err) => err instanceof RunformError && err.code === "INSECURE_BASE_URL",
+  );
+  assert.doesNotThrow(() => new Runform({ apiKey: "runform_live_test", baseUrl: "http://localhost:8080" }));
+  assert.doesNotThrow(() => new Runform({ apiKey: "runform_live_test", baseUrl: "http://127.0.0.1:8080" }));
+
+  // Path-traversal IDs are rejected before issuing a request.
+  let fetchCalled = false;
+  const safeClient = new Runform({
+    apiKey: "runform_live_test",
+    fetch: async () => {
+      fetchCalled = true;
+      return new Response("{}");
+    },
+  });
+  for (const badId of ["..", ".", "", "job_1/../x", "a/b", "a\\b"]) {
+    await assert.rejects(() => safeClient.jobs.cancel(badId), (err) => err instanceof RunformError && err.code === "INVALID_ARGUMENT");
+    await assert.rejects(() => safeClient.jobs.get(badId), (err) => err instanceof RunformError && err.code === "INVALID_ARGUMENT");
+    await assert.rejects(() => safeClient.keys.delete(badId), (err) => err instanceof RunformError && err.code === "INVALID_ARGUMENT");
+    await assert.rejects(() => safeClient.connections.delete(badId), (err) => err instanceof RunformError && err.code === "INVALID_ARGUMENT");
+  }
+  assert.equal(fetchCalled, false);
+
+  // F16: timeoutMs and caller AbortSignal remain active after response headers arrive.
+  const hangingServer = http.createServer((req, res) => {
+    if (req.url === "/v1/usage") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.write("{");
+      return;
+    }
+    if (req.url === "/v1/jobs/job_hang/events") {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(": ping\n\n");
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => hangingServer.listen(0, "127.0.0.1", resolve));
+  const port = hangingServer.address().port;
+  try {
+    const timedClient = new Runform({
+      apiKey: "runform_live_test",
+      baseUrl: `http://127.0.0.1:${port}`,
+      timeoutMs: 150,
+      maxRetries: 0,
+    });
+    const t0 = Date.now();
+    await assert.rejects(() => timedClient.usage());
+    assert.ok(Date.now() - t0 < 1500, "stalled body read must abort on timeoutMs");
+
+    // External AbortSignal aborts an open SSE stream.
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(new DOMException("stop", "AbortError")), 120);
+    await assert.rejects(async () => {
+      for await (const _ev of timedClient.jobs.events("job_hang", { signal: ac.signal })) {
+        // wait until aborted
+      }
+    });
+  } finally {
+    hangingServer.closeAllConnections();
+    await new Promise((resolve) => hangingServer.close(resolve));
+  }
+});
